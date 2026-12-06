@@ -10,6 +10,7 @@ on:
 permissions:
   contents: read
   packages: write
+  id-token: write
 
 env:
   IMAGE_NAME: ghcr.io/${{ github.repository_owner }}/axion-backend
@@ -169,6 +170,7 @@ jobs:
   # 5. DEPLOY TO AKS
   # =========================================================
   deploy:
+    if: vars.AXION_AKS_DEPLOY_ENABLED == 'true'
     name: Deploy to AKS
     runs-on: ubuntu-latest
     needs: build
@@ -183,7 +185,9 @@ jobs:
       - name: Azure Login
         uses: azure/login@v2
         with:
-          creds: ${{ secrets.AZURE_CREDENTIALS }}
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
 
       # -------------------------------------------------------
       # Get AKS credentials
