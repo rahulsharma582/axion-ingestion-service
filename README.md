@@ -1,152 +1,47 @@
-# 🚀 Axion Ingestion Service
+# Axion Ingestion Service
 
-A high-performance **FastAPI** microservice that ingests real-time telemetry data from industrial refinery devices and persists it to **PostgreSQL**. Part of the **Axion** platform for industrial IoT monitoring and analytics.
+[![FastAPI](https://img.shields.io/badge/FastAPI-API-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Database-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![Docker](https://img.shields.io/badge/Docker-Container-2496ED?logo=docker&logoColor=white)](https://www.docker.com/)
 
----
+A FastAPI service for receiving industrial telemetry readings and persisting them to PostgreSQL through an asynchronous `asyncpg` connection pool.
 
-## 📋 Table of Contents
+## Capabilities
 
-- [Overview](#overview)
-- [Architecture](#architecture)
-- [Tech Stack](#tech-stack)
-- [Getting Started](#getting-started)
-  - [Prerequisites](#prerequisites)
-  - [Local Setup](#local-setup)
-  - [Docker](#docker)
-- [API Reference](#api-reference)
-- [Configuration](#configuration)
-- [Project Structure](#project-structure)
-- [License](#license)
-
----
-
-## Overview
-
-The Axion Ingestion Service acts as the **entry point** for all telemetry data flowing from refinery devices (motors, pumps, etc.) into the Axion platform. It exposes REST endpoints to:
-
-- **Ingest** telemetry readings (temperature, vibration, current) from devices.
-- **Query** recent telemetry records with optional device-level filtering.
-- **Health-check** for liveness/readiness probes in orchestrated environments.
-
----
+- Accept telemetry payloads containing device identity, timestamp, temperature, vibration and current readings.
+- Query recent telemetry records with optional device filtering and a bounded result limit.
+- Expose a liveness endpoint at `GET /health`.
+- Provide interactive OpenAPI documentation at `/docs`.
 
 ## Architecture
 
-```
-┌────────────────┐        POST /api/v1/telemetry/ingest        ┌──────────────────────┐
-│  Refinery       │ ──────────────────────────────────────────► │  Axion Ingestion     │
-│  Devices        │                                             │  Service (FastAPI)   │
-│  (IoT Sensors)  │ ◄────────────────────────────────────────── │                      │
-└────────────────┘        { status: "accepted", id: "..." }     └──────────┬───────────┘
-                                                                           │
-                                                                           │ asyncpg
-                                                                           ▼
-                                                                ┌──────────────────────┐
-                                                                │  PostgreSQL          │
-                                                                │  (axiondb)           │
-                                                                └──────────────────────┘
+```mermaid
+flowchart LR
+  Device[Industrial Device] -->|POST telemetry| API[FastAPI Service]
+  API -->|Validated payload| Pool[asyncpg Pool]
+  Pool --> DB[(PostgreSQL)]
+  Client[Operations Client] -->|GET telemetry| API
 ```
 
----
+## API
 
-## Tech Stack
+### Liveness
 
-| Layer         | Technology                                      |
-|---------------|--------------------------------------------------|
-| **Framework** | [FastAPI](https://fastapi.tiangolo.com/) 0.115   |
-| **Server**    | [Uvicorn](https://www.uvicorn.org/) 0.30         |
-| **Database**  | PostgreSQL with [asyncpg](https://github.com/MagicStack/asyncpg) 0.30 (async connection pool) |
-| **Validation**| [Pydantic v2](https://docs.pydantic.dev/) 2.9    |
-| **Container** | Docker (Python 3.12-slim)                        |
-
----
-
-## Getting Started
-
-### Prerequisites
-
-- **Python 3.12+**
-- **PostgreSQL** instance with a `telemetry` table (see [axion-database-schema](https://github.com/devopsinsiders/axion-database-schema) for the schema)
-- **Docker** (optional, for containerized deployment)
-
-### Local Setup
-
-1. **Clone the repository**
-
-   ```bash
-   git clone https://github.com/devopsinsiders/axion-ingestion-service.git
-   cd axion-ingestion-service
-   ```
-
-2. **Create a virtual environment**
-
-   ```bash
-   python -m venv venv
-   source venv/bin/activate    # Linux/macOS
-   venv\Scripts\activate       # Windows
-   ```
-
-3. **Install dependencies**
-
-   ```bash
-   pip install -r requirements.txt
-   ```
-
-4. **Configure environment**
-
-   ```bash
-   cp .env.example .env
-   # Edit .env and set your DATABASE_URL
-   ```
-
-5. **Run the service**
-
-   ```bash
-   uvicorn main:app --reload --port 8000
-   ```
-
-   The API will be available at `http://localhost:8000`.  
-   Interactive docs at `http://localhost:8000/docs`.
-
-### Docker
-
-```bash
-# Build the image
-docker build -t axion-ingestion-service .
-
-# Run the container
-docker run -d \
-  -p 8000:8000 \
-  -e DATABASE_URL=postgresql://postgres:postgres@host.docker.internal:5432/axiondb \
-  --name axion-ingestion \
-  axion-ingestion-service
-```
-
----
-
-## API Reference
-
-### Health Check
-
-```
+```http
 GET /health
 ```
 
-**Response** `200 OK`
+Returns `{"status":"UP"}` when the application process is running. This endpoint is a liveness check; it does not independently prove database readiness.
 
-```json
-{ "status": "UP" }
-```
+### Ingest telemetry
 
----
-
-### Ingest Telemetry
-
-```
+```http
 POST /api/v1/telemetry/ingest
+Content-Type: application/json
 ```
 
-**Request Body**
+Example request:
 
 ```json
 {
@@ -162,76 +57,105 @@ POST /api/v1/telemetry/ingest
 }
 ```
 
-**Response** `201 Created`
+Successful ingestion returns HTTP `201` and a generated record identifier.
 
-```json
-{
-  "status": "accepted",
-  "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-  "message": "Telemetry data ingested successfully"
-}
-```
+### Query telemetry
 
----
-
-### Get Telemetry
-
-```
+```http
 GET /api/v1/telemetry?deviceId=DEV_001&limit=50
 ```
 
-| Parameter  | Type   | Required | Default | Description                     |
-|------------|--------|----------|---------|---------------------------------|
-| `deviceId` | string | No       | —       | Filter results by device ID     |
-| `limit`    | int    | No       | 100     | Max records to return (1–1000)  |
+- `deviceId` is optional.
+- `limit` defaults to 100 and is constrained to 1–1000.
 
-**Response** `200 OK`
+## Local setup
 
-```json
-[
-  {
-    "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
-    "deviceId": "DEV_001",
-    "deviceType": "MOTOR",
-    "refineryRegion": "NORTH_PLANT",
-    "timestamp": "2026-06-10T10:15:30Z",
-    "temperature": 87.5,
-    "vibration": 6.2,
-    "current": 12.8,
-    "createdAt": "2026-06-10T10:15:31Z"
-  }
-]
+Prerequisites: Python 3.12+ and a reachable PostgreSQL database with the required `telemetry` table.
+
+```bash
+git clone https://github.com/rahulsharma582/axion-ingestion-service.git
+cd axion-ingestion-service
+python -m venv .venv
 ```
 
----
+Activate the environment:
+
+```bash
+# Linux/macOS
+source .venv/bin/activate
+
+# Windows PowerShell
+.venv\Scripts\Activate.ps1
+```
+
+Install dependencies and configure the service:
+
+```bash
+pip install -r requirements.txt
+cp .env.example .env
+```
+
+Edit `.env` and set a valid `DATABASE_URL`. The application intentionally has no built-in database credential fallback. Set `CORS_ORIGINS` to a comma-separated list of trusted browser origins.
+
+Start the API:
+
+```bash
+uvicorn main:app --reload --host 0.0.0.0 --port 8000
+```
+
+Open `http://localhost:8000/docs` for Swagger UI.
+
+## Docker
+
+Build the image:
+
+```bash
+docker build -t axion-ingestion-service:local .
+```
+
+Run it with a database connection injected at runtime:
+
+```bash
+docker run --rm -p 8000:8000 \
+  -e DATABASE_URL="postgresql://<user>:<password>@<host>:5432/<database>" \
+  -e CORS_ORIGINS="http://localhost:3000" \
+  axion-ingestion-service:local
+```
+
+Do not put real credentials in Dockerfiles, image layers, command history or Git. Use a secret manager or protected runtime environment variables in shared environments.
 
 ## Configuration
 
-Configuration is managed via environment variables. See [`.env.example`](.env.example) for reference.
+| Variable | Required | Purpose |
+|---|---:|---|
+| `DATABASE_URL` | Yes | PostgreSQL connection string |
+| `CORS_ORIGINS` | No | Comma-separated allowed browser origins; defaults to local development origins |
 
-| Variable       | Description                                  | Default                                            |
-|----------------|----------------------------------------------|----------------------------------------------------|
-| `DATABASE_URL` | PostgreSQL connection string                 | `postgresql://postgres:postgres@localhost:5432/axiondb` |
+The `.env.example` file contains placeholders only. Copy it to `.env` locally; `.env` is excluded from Git and Docker build context.
 
----
+## Project structure
 
-## Project Structure
-
+```text
+.
+├── main.py           # FastAPI routes and application lifespan
+├── config.py         # Environment-based settings
+├── database.py       # asyncpg pool and query helpers
+├── models.py         # Pydantic request/response schemas
+├── requirements.txt  # Python dependencies
+├── Dockerfile
+├── .dockerignore
+├── .env.example
+└── README.md
 ```
-axion-ingestion-service/
-├── main.py              # FastAPI app, routes, and lifespan management
-├── config.py            # Environment-based configuration (Settings dataclass)
-├── database.py          # asyncpg connection pool and query helpers
-├── models.py            # Pydantic request/response schemas
-├── requirements.txt     # Python dependencies
-├── Dockerfile           # Container image definition
-├── .env.example         # Sample environment variables
-├── .gitignore           # Git ignore rules
-└── README.md            # This file
-```
 
----
+## Security notes
 
-## License
+- Database credentials are supplied at runtime; never commit populated environment files.
+- API error responses return generic messages; detailed exceptions remain in application logs.
+- CORS is restricted to configured origins rather than a wildcard.
+- Rotate any credential that may have been used before the hard-coded sample fallback was removed.
+- Use TLS to PostgreSQL and a least-privilege database account in shared environments.
 
-This project is part of the **Axion** platform by [DevOps Insiders](https://github.com/devopsinsiders).
+## Current scope
+
+This repository contains the API and Docker packaging. Database schema provisioning, authentication/authorization, rate limiting, integration tests and production deployment are separate work items and should be completed before exposing the service publicly.
