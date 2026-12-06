@@ -1,8 +1,7 @@
 """
 Axion Ingestion Service
 =======================
-FastAPI service that ingests telemetry data from refinery devices
-and stores it in a PostgreSQL database.
+FastAPI service that ingests industrial telemetry and stores it in PostgreSQL.
 """
 
 import logging
@@ -15,56 +14,49 @@ from config import settings
 from database import connect_db, disconnect_db, insert_telemetry, fetch_telemetry
 from models import TelemetryPayload, TelemetryRecord, TelemetryResponse
 
-# ---------------------------------------------------------------------------
-# Logging
-# ---------------------------------------------------------------------------
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)-8s | %(message)s",
 )
 logger = logging.getLogger("axion-ingestion")
 
-# ---------------------------------------------------------------------------
-# Application lifespan  (startup / shutdown)
-# ---------------------------------------------------------------------------
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Manage DB pool lifecycle."""
-    logger.info("Connecting to PostgreSQL @ %s", settings.DATABASE_URL)
+    """Create and close the PostgreSQL connection pool."""
+    if not settings.DATABASE_URL:
+        raise RuntimeError("DATABASE_URL must be provided through the environment.")
+
+    # Never log the connection string: it can contain database credentials.
+    logger.info("Connecting to configured PostgreSQL endpoint")
     await connect_db()
-    logger.info("Database connection pool established")
-    yield
-    logger.info("Shutting down — closing DB pool")
-    await disconnect_db()
+    logger.info("PostgreSQL connection pool established")
+    try:
+        yield
+    finally:
+        logger.info("Closing PostgreSQL connection pool")
+        await disconnect_db()
 
-
-# ---------------------------------------------------------------------------
-# FastAPI app
-# ---------------------------------------------------------------------------
 
 app = FastAPI(
     title="Axion Ingestion Service",
-    description="Receives telemetry readings from refinery devices and persists them to PostgreSQL.",
+    description="Receives industrial telemetry readings and persists them to PostgreSQL.",
     version="1.0.0",
     lifespan=lifespan,
 )
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=settings.CORS_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
-# ---------------------------------------------------------------------------
-# Routes
-# ---------------------------------------------------------------------------
 
 @app.get("/health", tags=["Health"])
 async def health_check():
-    """Liveness / readiness probe."""
+    """Liveness endpoint for container and orchestrator probes."""
     return {"status": "UP"}
 
 
@@ -73,15 +65,13 @@ async def health_check():
     response_model=list[TelemetryRecord],
     tags=["Telemetry"],
     summary="Get recent telemetry records",
-    description="Returns the latest telemetry records, optionally filtered by deviceId.",
+    description="Returns recent telemetry records, optionally filtered by deviceId.",
 )
 async def get_telemetry(
     deviceId: str | None = Query(None, description="Filter by device ID"),
-    limit: int = Query(100, ge=1, le=1000, description="Max records to return (default 100)"),
+    limit: int = Query(100, ge=1, le=1000, description="Maximum records to return"),
 ):
-    """
-    Fetch recent telemetry records ordered by timestamp descending.
-    """
+    """Fetch recent telemetry records ordered by timestamp descending."""
     try:
         rows = await fetch_telemetry(device_id=deviceId, limit=limit)
         return [
@@ -98,12 +88,12 @@ async def get_telemetry(
             )
             for row in rows
         ]
-    except Exception as exc:
-        logger.error("Failed to fetch telemetry: %s", exc)
+    except Exception:
+        logger.exception("Failed to fetch telemetry")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to retrieve telemetry data: {str(exc)}",
-        )
+            detail="Unable to retrieve telemetry data.",
+        ) from None
 
 
 @app.post(
@@ -112,12 +102,10 @@ async def get_telemetry(
     status_code=status.HTTP_201_CREATED,
     tags=["Telemetry"],
     summary="Ingest telemetry data",
-    description="Accepts a telemetry JSON payload from a device and stores it in the database.",
+    description="Validates a device telemetry payload and stores it in PostgreSQL.",
 )
 async def ingest_telemetry(payload: TelemetryPayload):
-    """
-    Receive a telemetry payload, validate it, and insert into PostgreSQL.
-    """
+    """Validate and persist a telemetry payload."""
     try:
         record_id = await insert_telemetry(
             device_id=payload.deviceId,
@@ -128,7 +116,6 @@ async def ingest_telemetry(payload: TelemetryPayload):
             vibration=payload.metrics.vibration,
             current=payload.metrics.current,
         )
-
         logger.info(
             "Ingested telemetry | id=%s device=%s type=%s region=%s",
             record_id,
@@ -136,16 +123,14 @@ async def ingest_telemetry(payload: TelemetryPayload):
             payload.deviceType,
             payload.refineryRegion,
         )
-
         return TelemetryResponse(
             status="accepted",
             id=record_id,
             message="Telemetry data ingested successfully",
         )
-
-    except Exception as exc:
-        logger.error("Failed to ingest telemetry: %s", exc)
+    except Exception:
+        logger.exception("Failed to ingest telemetry")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to store telemetry data: {str(exc)}",
-        )
+            detail="Unable to store telemetry data.",
+        ) from None
