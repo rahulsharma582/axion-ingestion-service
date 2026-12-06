@@ -159,3 +159,7 @@ The `.env.example` file contains placeholders only. Copy it to `.env` locally; `
 ## Current scope
 
 This repository contains the API and Docker packaging. Database schema provisioning, authentication/authorization, rate limiting, integration tests and production deployment are separate work items and should be completed before exposing the service publicly.
+
+## AKS deployment gate
+
+The GitHub Actions workflow builds and scans the container image. The AKS deployment job is disabled by default. To enable it, configure repository variable `AXION_AKS_DEPLOY_ENABLED=true`, set the OIDC federated identity secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`, and grant the identity only the required AKS deployment permissions. Ensure the target namespace and deployment exist and that AKS can pull the GHCR image (public package or a managed image-pull credential) before enabling deployment.
