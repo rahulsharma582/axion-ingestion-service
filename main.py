@@ -61,8 +61,48 @@ async def health_check():
 
 
 @app.get(
+    "/api/v1/devices",
+    response_model=list[TelemetryRecord],
+    response_model_by_alias=False,
+    tags=["Devices"],
+    summary="Get the latest telemetry reading for each device",
+)
+async def list_devices():
+    """Return one latest telemetry record per device for the dashboard."""
+    try:
+        rows = await fetch_telemetry(limit=1000)
+        latest_by_device = {}
+        # fetch_telemetry orders by timestamp descending, so the first row
+        # encountered for each device is its latest reading.
+        for row in rows:
+            latest_by_device.setdefault(row["device_id"], row)
+
+        return [
+            TelemetryRecord(
+                id=str(row["id"]),
+                device_id=row["device_id"],
+                device_type=row["device_type"],
+                refinery_region=row["refinery_region"],
+                timestamp=row["timestamp"],
+                temperature=row["temperature"],
+                vibration=row["vibration"],
+                current=row["current"],
+                created_at=row["created_at"],
+            )
+            for row in latest_by_device.values()
+        ]
+    except Exception:
+        logger.exception("Failed to list devices")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unable to retrieve device telemetry.",
+        ) from None
+
+
+@app.get(
     "/api/v1/telemetry",
     response_model=list[TelemetryRecord],
+    response_model_by_alias=False,
     tags=["Telemetry"],
     summary="Get recent telemetry records",
     description="Returns recent telemetry records, optionally filtered by deviceId.",
