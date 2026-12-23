@@ -63,6 +63,7 @@ async def health_check():
 @app.get(
     "/api/v1/telemetry",
     response_model=list[TelemetryRecord],
+    response_model_by_alias=False,
     tags=["Telemetry"],
     summary="Get recent telemetry records",
     description="Returns recent telemetry records, optionally filtered by deviceId.",
