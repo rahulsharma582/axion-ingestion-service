@@ -1,0 +1,45 @@
+services:
+  database:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-axion}
+      POSTGRES_USER: ${POSTGRES_USER:-axion_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - axion_pgdata:/var/lib/postgresql/data
+      - ./database/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-axion_app} -d ${POSTGRES_DB:-axion}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [axion-private]
+
+  api:
+    build: .
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-axion_app}:${POSTGRES_PASSWORD}@database:5432/${POSTGRES_DB:-axion}
+      CORS_ORIGINS: http://localhost:${FRONTEND_PORT:-8081}
+    depends_on:
+      database:
+        condition: service_healthy
+    expose: ["8000"]
+    networks: [axion-private]
+
+  operations-ui:
+    build: ./frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-8081}:8080"
+    depends_on:
+      - api
+    networks: [axion-private]
+
+volumes:
+  axion_pgdata:
+
+networks:
+  axion-private:
+    driver: bridge
