@@ -26,6 +26,11 @@ services:
       database:
         condition: service_healthy
     expose: ["8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
     networks: [axion-private]
 
   operations-ui:
@@ -34,7 +39,8 @@ services:
     ports:
       - "${FRONTEND_PORT:-8081}:8080"
     depends_on:
-      - api
+      api:
+        condition: service_healthy
     networks: [axion-private]
 
 volumes:
