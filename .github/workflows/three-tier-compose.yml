@@ -26,6 +26,6 @@ jobs:
       - name: Validate Compose
         run: |
           cp .env.example .env
-          docker compose config --quiet
+          docker compose --env-file .env config
       - name: Build API and UI containers
         run: docker compose build
