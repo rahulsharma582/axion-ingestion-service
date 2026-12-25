@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10233f">
+  <title>Axion | Industrial Telemetry</title>
+  <style>
+    :root{font-family:Inter,system-ui,sans-serif;color:#e8eef8;background:#0b1424}
+    body{margin:0;padding:2rem;background:radial-gradient(circle at top right,#1d4263,#0b1424 55%);min-height:100vh}
+    main{max-width:1000px;margin:auto}.eyebrow{color:#66d9c2;letter-spacing:.16em;font-size:.75rem}
+    h1{font-size:clamp(2rem,5vw,3.5rem);margin:.4rem 0}.muted{color:#9eb0c8}
+    .panel{background:#14243a;border:1px solid #29415e;border-radius:16px;padding:1.25rem;margin-top:1.5rem}
+    .status{display:inline-block;padding:.35rem .7rem;border-radius:99px;background:#174b43;color:#8df0d6}
+    table{width:100%;border-collapse:collapse;margin-top:1rem}th,td{text-align:left;padding:.8rem;border-bottom:1px solid #29415e}
+    th{color:#8fa8c5;font-size:.8rem;text-transform:uppercase}button{background:#66d9c2;border:0;border-radius:8px;padding:.65rem 1rem;font-weight:700;cursor:pointer}
+    @media(max-width:650px){body{padding:1rem}.panel{overflow-x:auto}th,td{white-space:nowrap}}
+  </style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">AXION / OPERATIONS PLATFORM</p>
+  <h1>Industrial telemetry</h1>
+  <p class="muted">Live readings from the ingestion API and PostgreSQL persistence layer.</p>
+  <section class="panel">
+    <span id="status" class="status">Connecting…</span>
+    <button id="refresh" style="float:right">Refresh readings</button>
+    <h2>Recent device readings</h2>
+    <div id="message" class="muted">Loading telemetry records…</div>
+    <table>
+      <thead><tr><th>Device</th><th>Type</th><th>Region</th><th>Temperature</th><th>Vibration</th><th>Current</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </section>
+</main>
+<script>
+async function load(){
+ const status=document.getElementById('status'), message=document.getElementById('message'), rows=document.getElementById('rows');
+ status.textContent='Checking API…'; message.textContent='Loading telemetry records…'; rows.replaceChildren();
+ try{
+  const response=await fetch('/api/v1/telemetry?limit=50');
+  if(!response.ok) throw new Error('API returned HTTP '+response.status);
+  const records=await response.json();
+  status.textContent='API connected'; message.textContent=records.length+' readings received';
+  for(const item of records){
+   const tr=document.createElement('tr');
+   [item.deviceId,item.deviceType,item.refineryRegion,item.temperature,item.vibration,item.current].forEach(value=>{
+    const td=document.createElement('td'); td.textContent=String(value ?? '—'); tr.appendChild(td);
+   });
+   rows.appendChild(tr);
+  }
+ }catch(error){status.textContent='API unavailable'; message.textContent=error.message;}
+}
+document.getElementById('refresh').addEventListener('click',load); load();
+</script>
+</body>
+</html>
